@@ -127,7 +127,7 @@ export function Host(root: HTMLElement, code: string) {
     }
   });
   room.onStatus((st) => {
-    conn.textContent = st === "online" ? "" : st === "connecting" ? "Connecting" : "Reconnecting";
+    conn.textContent = st === "online" || st === "polling" ? "" : st === "connecting" ? "Connecting" : "Reconnecting";
     conn.className = `conn ${st}`;
   });
 

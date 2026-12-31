@@ -24,7 +24,7 @@ These come straight from user feedback on similar apps:
 | "Skip button is non-functional" | Skip is a room action carrying the id of the song the sender saw. If two people tap at once, only one song gets skipped. A Durable Object alarm also advances the queue if every screen is asleep. |
 | "Can't type the letter *u* in search" | Keyboard shortcuts ignore key presses in text fields, and the YouTube player's own shortcuts are disabled (`disablekb`). |
 | "Video won't play on LG" / "Doesn't work on Samsung TV" | There's a legacy build (Chromium 53+) for webOS/Tizen browsers. The stage page has a "Press OK to start" screen, because TVs block sound until a button is pressed. It also handles the remote's media keys. |
-| "Song chosen from phone didn't show on TV" | Every change sends a full, versioned snapshot over WebSocket. Clients reconnect automatically, and poll over HTTP while the socket is down. |
+| "Song chosen from phone didn't show on TV" | Every change sends a full, versioned snapshot over WebSocket. Clients reconnect automatically. If the socket can't connect at all (some Wi-Fi networks and TV browsers block it), screens poll every 2 seconds and phones send their taps over plain HTTP, so the room keeps working. |
 | "Screen is half" | The stage view is sized in `vw`/`vh` and fills any panel edge to edge. |
 | "Queued song takes minutes to start" | Changes are pushed, not polled. New songs start 1.2 s after they're queued, which gives every screen time to buffer. |
 | Songs that silently never play | Search drops uploads that block embedding (Sing King and others) before anyone can queue them. If one gets through anyway, it's skipped and a toast says why. |
@@ -67,6 +67,12 @@ Deploy:
 ```bash
 npm run deploy                                   # the Worker (API, rooms, assets)
 cd pages && npx wrangler pages deploy --branch main   # the awitloop.pages.dev front door
+```
+
+Search works without a key. If YouTube starts refusing the Worker's keyless requests (it answers 403 at times), search falls back to reading the results page, and then to the official YouTube Data API if you give it a key:
+
+```bash
+npx wrangler secret put YOUTUBE_API_KEY   # optional; free tier covers about 100 uncached searches a day
 ```
 
 `awitloop.pages.dev` is a tiny Pages project (`pages/dist/_worker.js`) that passes every request, including WebSocket upgrades, to the Worker over a service binding. Page loads on the long `*.workers.dev` address redirect to it (`CANONICAL_HOST` in `wrangler.jsonc`).

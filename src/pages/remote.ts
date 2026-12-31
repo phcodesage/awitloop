@@ -132,7 +132,7 @@ export async function Remote(root: HTMLElement, code: string) {
     }
   });
   room.onStatus((st) => {
-    conn.textContent = st === "online" ? "" : "Reconnecting…";
+    conn.textContent = st === "online" || st === "polling" ? "" : "Reconnecting…";
     conn.className = `conn ${st}`;
   });
   window.setInterval(() => {

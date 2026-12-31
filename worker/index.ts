@@ -1,6 +1,6 @@
 import { ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, isRoomCode } from "../shared/protocol";
 import { Room } from "./room";
-import { searchSongs, suggest } from "./search";
+import { SearchUnavailableError, searchSongs, suggest } from "./search";
 
 export { Room };
 
@@ -9,6 +9,8 @@ interface Env {
   ASSETS: Fetcher;
   /** Short public host (awitloop.pages.dev). Pages on the long workers.dev host redirect there. */
   CANONICAL_HOST?: string;
+  /** Optional YouTube Data API key, used only when keyless search is refused. Set with `wrangler secret put YOUTUBE_API_KEY`. */
+  YOUTUBE_API_KEY?: string;
 }
 
 export default {
@@ -26,18 +28,23 @@ export default {
       if (path === "/api/time") return json({ now: Date.now() }, 0);
 
       if (path === "/api/search") {
-        const songs = await searchSongs(url.searchParams.get("q") ?? "", url.searchParams.get("karaoke") !== "0", ctx);
-        return json({ songs }, 300);
+        try {
+          const songs = await searchSongs(url.searchParams.get("q") ?? "", url.searchParams.get("karaoke") !== "0", ctx, env.YOUTUBE_API_KEY);
+          return json({ songs }, songs.length ? 300 : 0);
+        } catch (err) {
+          if (err instanceof SearchUnavailableError) return json({ error: err.message }, 0, 503);
+          throw err;
+        }
       }
 
       if (path === "/api/suggest") return json({ items: await suggest(url.searchParams.get("q") ?? "") }, 3600);
 
-      const m = path.match(/^\/api\/rooms\/([A-Za-z0-9]+)(\/ws|\/state)?$/);
+      const m = path.match(/^\/api\/rooms\/([A-Za-z0-9]+)(\/ws|\/state|\/send)?$/);
       if (m) {
         const code = m[1].toUpperCase();
         if (!isRoomCode(code)) return json({ error: "Invalid room code" }, 0, 400);
         const stub = env.ROOMS.get(env.ROOMS.idFromName(code));
-        const sub = m[2] === "/ws" ? "/ws" : "/state";
+        const sub = m[2] === "/ws" || m[2] === "/send" ? m[2] : "/state";
         return stub.fetch(new Request(`https://room${sub}`, req));
       }
 

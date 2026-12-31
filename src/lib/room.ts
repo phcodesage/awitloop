@@ -1,7 +1,11 @@
 import type { ClientMsg, Role, RoomState, ServerMsg } from "../../shared/protocol";
 
 type Listener = (s: RoomState) => void;
-export type ConnStatus = "connecting" | "online" | "offline";
+/**
+ * online: live WebSocket. polling: the socket is down but HTTP works, so the room
+ * still updates every couple of seconds and actions go through. offline: neither.
+ */
+export type ConnStatus = "connecting" | "online" | "polling" | "offline";
 
 /**
  * Realtime connection to a room.
@@ -31,6 +35,7 @@ export class RoomClient {
   /** Last time anything arrived on the socket. A silent "open" socket is a dead one. */
   private lastHeard = 0;
   private pollTimer = 0;
+  private lastDial = 0;
   private closed = false;
 
   constructor(
@@ -39,6 +44,7 @@ export class RoomClient {
     private name: string,
   ) {
     this.connect();
+    void this.prime();
     // Phones that sleep or switch apps often come back with a socket that still
     // reports OPEN but is dead. On wake, re-check the clock and require an answer fast.
     document.addEventListener("visibilitychange", () => {
@@ -63,7 +69,27 @@ export class RoomClient {
 
   send(msg: ClientMsg) {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
-    else if (msg.t !== "ping") this.outbox.push(msg);
+    else if (msg.t === "ping" || msg.t === "hello") return; // the socket resends hello when it opens
+    else void this.sendHttp(msg);
+  }
+
+  /** Delivers an action over plain HTTP while the socket is down, so taps never get stuck. */
+  private async sendHttp(msg: ClientMsg) {
+    try {
+      const res = await fetch(`/api/rooms/${this.code}/send`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: this.name, msg }),
+        cache: "no-store",
+      });
+      const data = (await res.json()) as { state?: RoomState; serverNow?: number; error?: string };
+      if (data.state && data.serverNow) this.handle({ t: "state", state: data.state, serverNow: data.serverNow });
+      if (data.error) this.toastListeners.forEach((fn) => fn(data.error!, true));
+      if (this.status === "offline" || this.status === "connecting") this.setStatus("polling");
+    } catch {
+      // No network at all: hold it and send once the socket is back.
+      this.outbox.push(msg);
+    }
   }
 
   setName(name: string) {
@@ -119,13 +145,19 @@ export class RoomClient {
     if (this.status === s) return;
     this.status = s;
     this.statusListeners.forEach((fn) => fn(s));
-    clearInterval(this.pollTimer);
-    if (s === "offline") this.pollTimer = window.setInterval(() => this.poll(), 4000);
+    if (s === "online") {
+      clearInterval(this.pollTimer);
+      this.pollTimer = 0;
+    } else if ((s === "offline" || s === "polling") && !this.pollTimer) {
+      this.pollTimer = window.setInterval(() => this.poll(), 2000);
+      void this.poll();
+    }
   }
 
   private connect() {
     if (this.closed) return;
     if (this.ws && this.ws.readyState <= 1) return;
+    this.lastDial = Date.now();
     const proto = location.protocol === "https:" ? "wss" : "ws";
     const ws = new WebSocket(`${proto}://${location.host}/api/rooms/${this.code}/ws`);
     this.ws = ws;
@@ -155,12 +187,18 @@ export class RoomClient {
     ws.onclose = (ev) => {
       if (this.ws !== ws) return;
       clearInterval(this.pingTimer);
-      this.setStatus("offline");
+      // Keep showing "polling" if HTTP still works; poll() decides between the two.
+      if (this.status !== "polling") this.setStatus("offline");
       if (ev.code === 4404) return;
       const delay = Math.min(10000, 500 * 2 ** this.retry++) + Math.random() * 300;
       window.setTimeout(() => this.connect(), delay);
     };
     ws.onerror = () => ws.close();
+    // Some proxies and TV browsers leave a socket "connecting" forever. Give up on
+    // it after a few seconds so polling takes over instead of a frozen screen.
+    window.setTimeout(() => {
+      if (this.ws === ws && ws.readyState === WebSocket.CONNECTING) ws.close();
+    }, 6000);
   }
 
   private handle(msg: ServerMsg) {
@@ -202,16 +240,32 @@ export class RoomClient {
     for (let i = 0; i < 5; i++) window.setTimeout(() => this.ping(), i * 250);
   }
 
+  /** Paint the room right away over HTTP instead of waiting for the socket's first snapshot. */
+  private async prime() {
+    try {
+      const res = await fetch(`/api/rooms/${this.code}/state`, { cache: "no-store" });
+      if (!res.ok || this.state) return;
+      const data = (await res.json()) as { state: RoomState; serverNow: number };
+      if (!this.state) this.handle({ t: "state", state: data.state, serverNow: data.serverNow });
+    } catch {
+      /* the socket or polling will catch up */
+    }
+  }
+
   private async poll() {
     try {
       const res = await fetch(`/api/rooms/${this.code}/state`, { cache: "no-store" });
-      if (!res.ok) return;
-      const data = (await res.json()) as { state: RoomState; serverNow: number };
-      this.handle({ t: "state", state: data.state, serverNow: data.serverNow });
+      if (res.ok) {
+        const data = (await res.json()) as { state: RoomState; serverNow: number };
+        this.handle({ t: "state", state: data.state, serverNow: data.serverNow });
+        if (this.status !== "online") this.setStatus("polling");
+        for (const m of this.outbox.splice(0)) void this.sendHttp(m);
+      }
     } catch {
-      /* still offline */
+      if (this.status !== "online") this.setStatus("offline");
     }
-    this.connect();
+    // Retry the socket now and then, not on every poll.
+    if (Date.now() - this.lastDial > 8000) this.connect();
   }
 }
 
