@@ -27,6 +27,8 @@ const clip = (s: unknown, n: number) => String(s ?? "").replace(/[\u0000-\u001f]
 
 export class Room extends DurableObject<Env> {
   private state: RoomState | null = null;
+  /** Rate limit for the HTTP fallback, shared by everyone using it in this room. */
+  private httpWindow = { start: 0, count: 0 };
 
   private async load(): Promise<RoomState | null> {
     if (!this.state) this.state = (await this.ctx.storage.get<RoomState>("state")) ?? null;
@@ -77,6 +79,34 @@ export class Room extends DurableObject<Env> {
       return new Response(null, { status: 101, webSocket: pair[0] });
     }
 
+    // HTTP fallback for networks (and TV browsers) where the WebSocket can't
+    // connect. Same intents as the socket, answered with the new snapshot, so a
+    // phone can still queue, skip and reorder while it polls for updates.
+    if (url.pathname === "/send" && req.method === "POST") {
+      const raw = await req.text();
+      if (raw.length > 4096) return Response.json({ error: "Too large" }, { status: 413 });
+      let body: { name?: unknown; msg?: ClientMsg };
+      try {
+        body = JSON.parse(raw);
+      } catch {
+        return Response.json({ error: "Bad request" }, { status: 400 });
+      }
+      const msg = body.msg;
+      const now = Date.now();
+      if (!msg || typeof msg !== "object" || msg.t === "hello" || msg.t === "ping") {
+        return Response.json({ state: this.snapshot(), serverNow: now });
+      }
+      if (now - this.httpWindow.start > RATE_WINDOW_MS) this.httpWindow = { start: now, count: 0 };
+      if (++this.httpWindow.count > RATE_MAX * 2) {
+        return Response.json({ state: this.snapshot(), serverNow: now, error: "Slow down a little!" }, { status: 429 });
+      }
+      const att: Attachment = { id: "http", name: clip(body.name, 24) || "Guest", role: "remote", windowStart: now, windowCount: 0 };
+      const errors: string[] = [];
+      const changed = this.apply(null, att, msg, now, errors);
+      if (changed) await this.commit();
+      return Response.json({ state: this.snapshot(), serverNow: Date.now(), error: errors[0] });
+    }
+
     return new Response("Not found", { status: 404 });
   }
 
@@ -115,21 +145,22 @@ export class Room extends DurableObject<Env> {
   }
 
   /** Returns true when room state changed and should be broadcast. */
-  private apply(ws: WebSocket, att: Attachment, msg: ClientMsg, now: number): boolean {
+  private apply(ws: WebSocket | null, att: Attachment, msg: ClientMsg, now: number, errors: string[] = []): boolean {
     const s = this.state!;
     const pb = s.playback;
+    const fail = (text: string) => (ws ? this.send(ws, { t: "error", text }) : errors.push(text));
 
     switch (msg.t) {
       case "hello": {
         att.name = clip(msg.name, 24) || "Guest";
         att.role = (["host", "stage", "remote"] as Role[]).includes(msg.role) ? msg.role : "remote";
-        ws.serializeAttachment(att);
+        ws?.serializeAttachment(att);
         return true;
       }
 
       case "add": {
         if (s.queue.length >= MAX_QUEUE) {
-          this.send(ws, { t: "error", text: "The queue is full." });
+          fail("The queue is full.");
           return false;
         }
         const song = sanitizeSong(msg.song);
@@ -148,7 +179,7 @@ export class Room extends DurableObject<Env> {
         } else {
           s.queue.push(item);
         }
-        this.broadcastToast(`${item.singer} queued “${shortTitle(item.title)}”`, ws);
+        this.broadcastToast(`${item.singer} queued “${shortTitle(item.title)}”`, ws ?? undefined);
         return true;
       }
 

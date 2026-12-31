@@ -34,6 +34,7 @@ export function Songbook(room: RoomClient, opts: SongbookOptions) {
   let results: Song[] = [];
   let loading = false;
   let lastQuery = "";
+  let searchFailed = false;
   let searchSeq = 0;
 
   const tabBtns: Record<Tab, HTMLButtonElement> = {} as any;
@@ -178,16 +179,17 @@ export function Songbook(room: RoomClient, opts: SongbookOptions) {
     loading = true;
     const seq = ++searchSeq;
     render();
+    searchFailed = false;
     try {
       const res = await fetch(`/api/search?q=${encodeURIComponent(q)}&karaoke=${karaokeOnly.checked ? 1 : 0}`);
-      if (!res.ok) throw new Error();
+      if (!res.ok) throw new Error(String(res.status));
       const data = (await res.json()) as { songs: Song[] };
       if (seq !== searchSeq) return;
       results = data.songs;
     } catch {
       if (seq !== searchSeq) return;
       results = [];
-      toast("Search failed. Check your connection and try again.", "error");
+      searchFailed = true;
     }
     loading = false;
     render();
@@ -264,6 +266,13 @@ export function Songbook(room: RoomClient, opts: SongbookOptions) {
         return;
       }
       if (!results.length) {
+        if (searchFailed) {
+          const again = h("button", { class: "btn btn-ghost", type: "button", onclick: () => runSearch(lastQuery) }, "Try again");
+          const box = empty("Search didn't go through", "We couldn't reach the song catalog just now. Your queue is safe.");
+          box.appendChild(again);
+          list.appendChild(box);
+          return;
+        }
         list.appendChild(
           lastQuery
             ? empty("No matches", `Nothing for “${lastQuery}”. Try the artist name, or turn off “Karaoke versions only”.`)

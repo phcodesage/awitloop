@@ -2374,3 +2374,107 @@ html.tv body {
     transition: none !important;
   }
 }
+
+.empty .btn {
+  margin-top: 16px;
+}
+
+/* ==========================================================================
+   Small-screen fixes
+   ========================================================================== */
+
+/* Song rows: when the songbook column is narrow (phone host view, the laptop
+   sidebar), the "Queue" label gives its room back to the song title. */
+.songbook {
+  container-type: inline-size;
+}
+@container (max-width: 440px) {
+  .song .actions .btn-sm span {
+    display: none;
+  }
+  .song .actions .btn-sm {
+    width: 34px;
+    padding: 0;
+  }
+}
+
+.conn:empty {
+  display: none;
+}
+
+/* Narrow phones: keep the remote's header on one line, even while it says
+   "Reconnecting…" next to a long name. */
+@media (max-width: 400px) {
+  .remote-bar {
+    padding: 0 12px;
+  }
+  .remote-bar .bar-right {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+  }
+  .remote-bar .bar-right > * + * {
+    margin-left: 6px;
+  }
+  .remote-bar .name-btn {
+    min-width: 0;
+    padding: 0 12px;
+  }
+  .remote-bar .name-btn span {
+    max-width: 64px;
+  }
+  .remote-bar .conn:not(:empty) {
+    flex: none;
+    width: 10px;
+    height: 10px;
+    overflow: hidden;
+    border-radius: 50%;
+    background: var(--hot);
+    color: transparent;
+  }
+  .remote-main {
+    padding: 6px 12px 0;
+  }
+  .mini-player {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+}
+
+/* Phones turned sideways: the fixed header, search and player used to leave
+   room for about one song. Let the page scroll instead, with the player
+   pinned to the bottom. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .remote {
+    height: auto;
+    min-height: 100vh;
+    min-height: 100dvh;
+  }
+  .remote-bar {
+    height: 52px;
+  }
+  .remote-main {
+    flex: 1 0 auto;
+  }
+  .remote .songbook {
+    height: auto;
+  }
+  .remote .list {
+    overflow: visible;
+    padding-bottom: 12px;
+  }
+  .mini-player {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    padding-top: 8px;
+    padding-bottom: calc(8px + env(safe-area-inset-bottom));
+  }
+  .mini-player .where {
+    margin-bottom: 6px;
+  }
+  .disc-mini-player {
+    width: 40px;
+    height: 40px;
+  }
+}
