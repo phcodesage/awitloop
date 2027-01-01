@@ -17,6 +17,11 @@
     { "src": "/icons/maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
     { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
+  "screenshots": [
+    { "src": "/screenshots/phone-songbook.png", "sizes": "780x1688", "type": "image/png", "form_factor": "narrow", "label": "Pick a mood or search any song" },
+    { "src": "/screenshots/phone-home.png", "sizes": "780x1688", "type": "image/png", "form_factor": "narrow", "label": "Start a room or join with a code" },
+    { "src": "/screenshots/wide.png", "sizes": "1280x800", "type": "image/png", "form_factor": "wide", "label": "Karaoke night on any screen you own" }
+  ],
   "shortcuts": [
     {
       "name": "Start a TV screen",

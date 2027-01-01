@@ -1,10 +1,11 @@
 import type { QueueItem, RoomState, Song } from "../../shared/protocol";
 import type { RoomClient } from "./room";
-import { clear, cleanTitle, fmtTime, getName, getStars, h, icon, isStarred, led, toast, toggleStar } from "./ui";
+import { clear, cleanTitle, disc, fmtTime, getName, getStars, h, icon, isStarred, led, openSheet, sheetRow, toast, toggleStar } from "./ui";
 
-type Tab = "search" | "queue" | "hits" | "stars";
+type Tab = "search" | "queue" | "stars";
 
-const HITS: { label: string; q: string }[] = [
+/** One-tap searches shown before anyone types. */
+const MOODS: { label: string; q: string }[] = [
   { label: "OPM Classics", q: "OPM classic love songs karaoke" },
   { label: "Birit Queens", q: "birit songs karaoke Regine Morissette" },
   { label: "Trending PH", q: "trending OPM 2026 karaoke" },
@@ -27,7 +28,8 @@ interface SongbookOptions {
 }
 
 /**
- * Search + queue + hits + favorites. Used by both the host console and the phone remote.
+ * Search + queue + favorites. Used by both the host console and the phone remote.
+ * With `compact`, the caller places `tabs` itself (the phone's bottom bar).
  */
 export function Songbook(room: RoomClient, opts: SongbookOptions) {
   let tab: Tab = "search";
@@ -46,14 +48,13 @@ export function Songbook(room: RoomClient, opts: SongbookOptions) {
       [
         ["search", "search", "Search"],
         ["queue", "queue", "Queue"],
-        ["hits", "fire", "Hits"],
         ["stars", "star", "Starred"],
       ] as [Tab, string, string][]
     ).map(([id, ic, label]) => {
       const b = h(
         "button",
         { class: "tab", type: "button", role: "tab", onclick: () => setTab(id) },
-        icon(ic, 16),
+        icon(ic, opts.compact ? 22 : 16),
         h("span", null, label),
         id === "queue" ? queueCount : null,
       );
@@ -75,7 +76,8 @@ export function Songbook(room: RoomClient, opts: SongbookOptions) {
   }) as HTMLInputElement;
   const karaokeOnly = h("input", { type: "checkbox", checked: true }) as HTMLInputElement;
   const suggestBox = h("div", { class: "suggest", hidden: true });
-  const micBtn = h("button", { class: "icon-btn mic", type: "button", title: "Voice search" }, icon("mic", 18));
+  const micBtn = h("button", { class: "icon-btn mic", type: "button", title: "Voice search", "aria-label": "Voice search" }, icon("mic", 18));
+  const clearBtn = h("button", { class: "icon-btn plain", type: "button", title: "Clear search", "aria-label": "Clear search", hidden: true }, icon("x", 18));
   const form = h(
     "form",
     {
@@ -87,18 +89,33 @@ export function Songbook(room: RoomClient, opts: SongbookOptions) {
     },
     h("span", { class: "search-ic" }, icon("search", 18)),
     input,
+    clearBtn,
     micBtn,
-    h("button", { class: "btn btn-primary", type: "submit" }, "Search"),
+    h("button", { class: "btn btn-primary search-go", type: "submit", "aria-label": "Search" }, icon("search", 18), h("span", null, "Search")),
   );
   const filter = h("label", { class: "filter" }, karaokeOnly, h("span", null, "Karaoke versions only"));
 
   const list = h("div", { class: "list", role: "tabpanel" });
-  const panel = h("div", { class: "songbook" + (opts.compact ? " compact" : "") }, tabs, h("div", { class: "search-wrap" }, form, suggestBox, filter), list);
+  const panel = h("div", { class: "songbook" + (opts.compact ? " compact" : "") }, opts.compact ? null : tabs, h("div", { class: "search-wrap" }, form, suggestBox, filter), list);
   const searchWrap = panel.querySelector(".search-wrap") as HTMLElement;
+
+  const paintClear = () => (clearBtn.hidden = !input.value);
+  clearBtn.addEventListener("click", () => {
+    searchSeq++; // drop any search still on its way
+    input.value = "";
+    results = [];
+    lastQuery = "";
+    searchFailed = loading = false;
+    hideSuggest();
+    paintClear();
+    render();
+    input.focus();
+  });
 
   /* suggestions */
   let suggestTimer = 0;
   input.addEventListener("input", () => {
+    paintClear();
     clearTimeout(suggestTimer);
     const q = input.value.trim();
     if (q.length < 2) return hideSuggest();
@@ -173,6 +190,7 @@ export function Songbook(room: RoomClient, opts: SongbookOptions) {
     q = q.trim();
     hideSuggest();
     if (!q) return;
+    paintClear();
     input.blur();
     lastQuery = q;
     setTab("search", false);
@@ -192,6 +210,7 @@ export function Songbook(room: RoomClient, opts: SongbookOptions) {
       searchFailed = true;
     }
     loading = false;
+    list.scrollTop = 0;
     render();
   }
 
@@ -210,7 +229,18 @@ export function Songbook(room: RoomClient, opts: SongbookOptions) {
   }
 
   function songRow(song: Song) {
-    const starBtn = h("button", { class: "icon-btn sm", type: "button", title: "Star" }, icon(isStarred(song.videoId) ? "starFill" : "star", 16));
+    const addBtn = h("button", { class: "btn btn-primary btn-sm add", type: "button", "aria-label": `Queue ${cleanTitle(song.title)}` }, icon("plus", 18), h("span", null, "Queue"));
+    addBtn.addEventListener("click", () => {
+      queue(song);
+      // Say it on the button itself: that's where the thumb and eyes are.
+      addBtn.classList.add("done");
+      addBtn.replaceChild(icon("check", 18), addBtn.firstChild!);
+      window.setTimeout(() => {
+        addBtn.classList.remove("done");
+        addBtn.replaceChild(icon("plus", 18), addBtn.firstChild!);
+      }, 1600);
+    });
+    const starBtn = h("button", { class: "icon-btn sm wide", type: "button", title: "Star" }, icon(isStarred(song.videoId) ? "starFill" : "star", 16));
     if (isStarred(song.videoId)) starBtn.classList.add("on");
     starBtn.addEventListener("click", () => {
       const on = toggleStar(song);
@@ -228,8 +258,41 @@ export function Songbook(room: RoomClient, opts: SongbookOptions) {
         "div",
         { class: "actions" },
         starBtn,
-        h("button", { class: "icon-btn sm", type: "button", title: "Sing next", onclick: () => queue(song, true) }, icon("next", 16)),
-        h("button", { class: "btn btn-primary btn-sm", type: "button", onclick: () => queue(song) }, icon("plus", 14), h("span", null, "Queue")),
+        h("button", { class: "icon-btn sm wide", type: "button", title: "Sing next", onclick: () => queue(song, true) }, icon("next", 16)),
+        h("button", { class: "icon-btn sm plain narrow", type: "button", title: "More", "aria-label": `More for ${cleanTitle(song.title)}`, onclick: () => songSheet(song) }, icon("more", 18)),
+        addBtn,
+      ),
+    );
+  }
+
+  /** What the small buttons do on a laptop, for rows too narrow to hold them. */
+  function songSheet(song: Song) {
+    const act = (fn: () => void) => () => {
+      sheet.close();
+      fn();
+    };
+    const sheet = openSheet(
+      h("h2", { class: "sheet-song" }, cleanTitle(song.title)),
+      h("p", null, song.channel),
+      sheetRow("next", "Sing next", act(() => queue(song, true))),
+      sheetRow("plus", "Add to queue", act(() => queue(song))),
+      sheetRow(
+        isStarred(song.videoId) ? "starFill" : "star",
+        isStarred(song.videoId) ? "Remove star" : "Star for next time",
+        act(() => {
+          toast(toggleStar(song) ? "Starred" : "Star removed");
+          render();
+        }),
+      ),
+    );
+  }
+
+  function moods() {
+    return h(
+      "div",
+      { class: "moods" },
+      ...MOODS.map((c) =>
+        h("button", { class: "mood", type: "button", onclick: () => ((input.value = c.label), runSearchRaw(c.q)) }, h("span", { class: "mood-name" }, c.label), disc("disc-mood")),
       ),
     );
   }
@@ -258,7 +321,10 @@ export function Songbook(room: RoomClient, opts: SongbookOptions) {
     const s = room.state;
     queueCount.textContent = String(s?.queue.length ?? 0);
     queueCount.hidden = !s?.queue.length;
+    const scroll = list.scrollTop;
     clear(list);
+    // Someone else queuing a song shouldn't throw you back to the top.
+    window.requestAnimationFrame(() => (list.scrollTop = scroll));
 
     if (tab === "search") {
       if (loading) {
@@ -273,11 +339,9 @@ export function Songbook(room: RoomClient, opts: SongbookOptions) {
           list.appendChild(box);
           return;
         }
-        list.appendChild(
-          lastQuery
-            ? empty("No matches", `Nothing for “${lastQuery}”. Try the artist name, or turn off “Karaoke versions only”.`)
-            : empty("What are we singing?", "Search any song. We look for karaoke versions first, so the lyrics are on screen."),
-        );
+        if (lastQuery) list.appendChild(empty("No matches", `Nothing for “${lastQuery}”. Try the artist name, or turn off “Karaoke versions only”.`));
+        else list.appendChild(h("div", { class: "list-label" }, "Pick a mood, or search any song"));
+        list.appendChild(moods());
         return;
       }
       results.forEach((r) => list.appendChild(songRow(r)));
@@ -307,20 +371,6 @@ export function Songbook(room: RoomClient, opts: SongbookOptions) {
       return;
     }
 
-    if (tab === "hits") {
-      list.appendChild(
-        h(
-          "div",
-          { class: "chips" },
-          ...HITS.map((c) =>
-            h("button", { class: "chip", type: "button", onclick: () => ((input.value = c.label), runSearchRaw(c.q)) }, c.label),
-          ),
-        ),
-      );
-      list.appendChild(empty("Pick a mood", "Tap a category to load a playlist of sing-along favorites."));
-      return;
-    }
-
     if (tab === "stars") {
       const stars = getStars();
       if (!stars.length) list.appendChild(empty("No starred songs yet", "Tap the star on any song to keep it here for next time. Stars stay on this device."));
@@ -345,5 +395,5 @@ export function Songbook(room: RoomClient, opts: SongbookOptions) {
   });
   setTab("search");
 
-  return { el: panel, focusSearch: () => input.focus(), setTab };
+  return { el: panel, tabs, focusSearch: () => input.focus(), setTab };
 }

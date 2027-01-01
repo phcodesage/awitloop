@@ -20,6 +20,10 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..800&family=Fragment+Mono&display=swap" rel="stylesheet" />
     <title>Awitloop</title>
     <script>
+      window.addEventListener("beforeinstallprompt", function (e) {
+        e.preventDefault();
+        window.__installEvent = e;
+      });
       try {
         var t = localStorage.getItem("awitloop:theme");
         if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t);

@@ -1,5 +1,6 @@
 import { isRoomCode } from "../../shared/protocol";
-import { installMode, lastRoom, onInstallChange, promptInstall, roomPath } from "../lib/pwa";
+import { offerInstall, startInstall } from "../lib/install";
+import { installMode, isStandalone, lastRoom, onInstallChange, roomPath } from "../lib/pwa";
 import { createRoom, roomExists } from "../lib/room";
 import { brand, disc, h, icon, led, themeToggle, toast } from "../lib/ui";
 
@@ -71,12 +72,12 @@ export function Landing(root: HTMLElement) {
   const installBtn = h("button", { class: "btn btn-ghost btn-sm install-btn", type: "button", hidden: true }, icon("phone", 14), h("span", null, "Install app"));
   const paintInstall = () => (installBtn.hidden = !installMode());
   installBtn.addEventListener("click", async () => {
-    if (installMode() === "ios") toast("Tap Share, then “Add to Home Screen”.");
-    else if (await promptInstall()) toast("Installed. Open Awitloop from your home screen.");
+    await startInstall();
     paintInstall();
   });
   onInstallChange(paintInstall);
   paintInstall();
+  offerInstall();
 
   // Opening the installed app lands here: offer the room you were last in, if it still exists.
   const resume = h("a", { class: "resume", hidden: true });
@@ -91,6 +92,20 @@ export function Landing(root: HTMLElement) {
   }
 
   const heroDisc = disc("disc-hero spinning", h("span", { class: "hero-label" }, h("span", { class: "hero-label-word" }, "awitloop"), led("SIDE A")));
+
+  // The installed app opens on a plain start screen; the pitch is for people still in a browser.
+  if (isStandalone()) {
+    root.appendChild(
+      h(
+        "div",
+        { class: "home" },
+        h("header", { class: "topbar wrap" }, brand("lg"), themeToggle()),
+        h("div", { class: "home-art", "aria-hidden": "true" }, disc("disc-home spinning")),
+        h("main", { class: "home-main wrap" }, h("h1", null, "Who's up first?"), resume, startBtn, joinForm, h("a", { class: "home-tv", href: "/tv" }, icon("tv", 18), h("span", null, "Use this device as the TV"))),
+      ),
+    );
+    return;
+  }
 
   root.appendChild(
     h(

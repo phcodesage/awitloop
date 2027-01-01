@@ -3,8 +3,9 @@ import { positionAt } from "../../shared/protocol";
 import { SyncedPlayer } from "../lib/player";
 import { RoomClient, roomExists } from "../lib/room";
 import { Songbook } from "../lib/songbook";
-import { rememberRoom } from "../lib/pwa";
-import { bootMessage, brand, clear, cleanTitle, disc, fmtTime, getName, h, icon, led, setName, themeToggle, toast } from "../lib/ui";
+import { offerInstall, startInstall } from "../lib/install";
+import { installMode, rememberRoom } from "../lib/pwa";
+import { bootMessage, brand, clear, cleanTitle, currentTheme, disc, fmtTime, getName, h, icon, inviteSheet, led, openSheet, setName, sheetRow, toast, toggleTheme } from "../lib/ui";
 
 /** Phone remote: the songbook, plus a mini transport for whoever's holding the mic. */
 export async function Remote(root: HTMLElement, code: string) {
@@ -21,13 +22,38 @@ export async function Remote(root: HTMLElement, code: string) {
   const room = new RoomClient(code, "remote", name);
   room.onToast((t, err) => toast(t, err ? "error" : "info"));
 
-  const nameBtn = h("button", { class: "name-btn", type: "button", title: "Change your name" }, icon("mic", 14), h("span", null, name));
-  nameBtn.addEventListener("click", async () => {
-    const n = await askName(document.body, name);
-    name = n;
-    (nameBtn.lastChild as HTMLElement).textContent = n;
-    room.setName(n);
+  const nameBtn = h("button", { class: "name-btn", type: "button", title: "Your name and settings", "aria-label": "Your name and settings" }, icon("mic", 14), h("span", null, name));
+  nameBtn.addEventListener("click", () => {
+    const input = nameInput(name);
+    const save = () => {
+      const n = input.value.trim().slice(0, 24) || name;
+      if (n === name) return;
+      name = n;
+      setName(n);
+      (nameBtn.lastChild as HTMLElement).textContent = n;
+      room.setName(n);
+      toast(`You're singing as ${n}`);
+    };
+    const act = (fn: () => void) => () => {
+      sheet.close();
+      fn();
+    };
+    const form = h("form", { class: "name-form" }, input, h("button", { class: "btn btn-primary", type: "submit" }, "Save name"));
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      act(save)();
+    });
+    const sheet = openSheet(
+      h("h2", null, "Singing as"),
+      form,
+      sheetRow(currentTheme() === "dark" ? "sun" : "moon", currentTheme() === "dark" ? "Use light theme" : "Use dark theme", act(toggleTheme)),
+      installMode() ? sheetRow("phone", "Install app", act(startInstall)) : null,
+      sheetRow("logout", "Leave room", () => (location.href = "/")),
+    );
   });
+
+  const codeBtn = h("button", { class: "room-code", type: "button", title: "Invite singers", "aria-label": `Room ${code}. Invite singers` }, led(code), icon("share", 16));
+  codeBtn.addEventListener("click", () => inviteSheet(code));
 
   const songbook = Songbook(room, { singer: () => name, compact: true });
 
@@ -37,8 +63,8 @@ export async function Remote(root: HTMLElement, code: string) {
   const npSub = h("div", { class: "mini-sub" }, "Queue a song to start");
   const npFill = h("div", { class: "mini-fill" });
   const npTime = led("", "led-sm mini-time");
-  const playBtn = h("button", { class: "ctrl ctrl-hot", type: "button", title: "Play / pause" });
-  const skipBtn = h("button", { class: "ctrl", type: "button", title: "Skip" }, icon("skip", 16));
+  const playBtn = h("button", { class: "ctrl ctrl-hot", type: "button", title: "Play / pause", "aria-label": "Play or pause" });
+  const skipBtn = h("button", { class: "ctrl", type: "button", title: "Skip", "aria-label": "Skip song" }, icon("skip", 16));
   playBtn.addEventListener("click", () => room.send({ t: room.state?.playback.status === "playing" ? "pause" : "play" }));
   skipBtn.addEventListener("click", () => {
     const cur = room.state?.current;
@@ -64,6 +90,7 @@ export async function Remote(root: HTMLElement, code: string) {
     else if (stage) where.textContent = "Sound is playing on the TV";
     else if (host) where.textContent = "Sound is playing on the host's screen";
     else where.textContent = "No screen is playing sound right now";
+    mini.classList.toggle("here", !!phonePlayer);
     clear(hereBtn);
     hereBtn.appendChild(icon(phonePlayer ? "mute" : "volume", 14));
     hereBtn.appendChild(h("span", null, phonePlayer ? "Stop" : "Play here"));
@@ -106,11 +133,13 @@ export async function Remote(root: HTMLElement, code: string) {
     h(
       "div",
       { class: "remote" },
-      h("header", { class: "remote-bar" }, brand(), h("div", { class: "bar-right" }, conn, h("span", { class: "room-code static" }, led(code)), nameBtn, themeToggle())),
+      h("header", { class: "remote-bar" }, brand(), h("div", { class: "bar-right" }, conn, codeBtn, nameBtn)),
       h("main", { class: "remote-main" }, songbook.el),
       mini,
+      songbook.tabs,
     ),
   );
+  offerInstall((card) => mini.parentNode!.insertBefore(card, mini), 4000);
 
   let status = "";
   room.onState((s) => {
@@ -145,9 +174,13 @@ export async function Remote(root: HTMLElement, code: string) {
   }, 1000);
 }
 
-function askName(host: HTMLElement, current = ""): Promise<string> {
+function nameInput(value = "") {
+  return h("input", { class: "name-input", maxlength: 24, placeholder: "e.g. Tita Baby", value, autocomplete: "nickname", "aria-label": "Your name" }) as HTMLInputElement;
+}
+
+function askName(host: HTMLElement): Promise<string> {
   return new Promise((resolve) => {
-    const input = h("input", { class: "name-input", maxlength: 24, placeholder: "e.g. Tita Baby", value: current, autocomplete: "nickname", "aria-label": "Your name" }) as HTMLInputElement;
+    const input = nameInput();
     const sheet = h(
       "div",
       { class: "sheet-backdrop" },

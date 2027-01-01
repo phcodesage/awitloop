@@ -3,7 +3,7 @@
 // - Hashed build assets are cached forever; everything else revalidates in the background.
 // - Room traffic (/api/*, WebSockets) and YouTube are never cached: they must be live.
 
-const VERSION = "awitloop-v1";
+const VERSION = "awitloop-v2";
 const SHELL = ["/", "/manifest.webmanifest", "/favicon.svg", "/icons/icon-192.png", "/icons/icon-512.png", "/icons/apple-touch-icon.png"];
 
 self.addEventListener("install", (event) => {

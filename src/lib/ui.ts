@@ -75,13 +75,15 @@ const ICONS: Record<string, string> = {
   moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>',
   users: '<circle cx="9" cy="8" r="3.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a5.5 5.5 0 0 1 3.5 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
   queue: '<path d="M4 6h16M4 12h16M4 18h10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
-  fire: '<path d="M12 21c-4 0-7-2.7-7-6.5 0-3.2 2.2-5 3.5-7 .5 1.6 1.4 2.6 2.5 3 0-3 1.3-5.7 4-7.5-.3 3 1 4.8 2.6 6.7A7 7 0 0 1 19 14.5C19 18.3 16 21 12 21Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>',
   volume: '<path d="M4 9.5v5h3.5L12 19V5L7.5 9.5Z" fill="currentColor"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
   mute: '<path d="M4 9.5v5h3.5L12 19V5L7.5 9.5Z" fill="currentColor"/><path d="m16 9.5 5 5M21 9.5l-5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
   expand: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
   logout: '<path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 16l-4-4 4-4M6 12h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
   phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M11 18h2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
   copy: '<rect x="8" y="8" width="12" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" fill="none" stroke="currentColor" stroke-width="2"/>',
+  check: '<path d="m5 12.5 4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
+  more: '<circle cx="12" cy="5" r="1.8" fill="currentColor"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/><circle cx="12" cy="19" r="1.8" fill="currentColor"/>',
+  share: '<path d="M12 15V3.5M7.5 7.5 12 3l4.5 4.5M6 11.5H5v9h14v-9h-1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
   wave: '<path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
 };
 
@@ -132,6 +134,8 @@ export function toast(text: string, kind: "info" | "error" = "info") {
     document.body.appendChild(toastHost);
   }
   const el = h("div", { class: `toast toast-${kind}` }, text);
+  // One message at a time: a stack of them hides the songs on a phone.
+  clear(toastHost);
   toastHost.appendChild(el);
   requestAnimationFrame(() => el.classList.add("in"));
   window.setTimeout(() => {
@@ -140,7 +144,87 @@ export function toast(text: string, kind: "info" | "error" = "info") {
   }, 3600);
 }
 
+/* ---------- sheets ---------- */
+
+/** Bottom sheet on phones, centered dialog on bigger screens. Closes on backdrop tap or Esc. */
+export function openSheet(...children: Child[]) {
+  const before = document.activeElement as HTMLElement | null;
+  const box = h("div", { class: "sheet", role: "dialog", "aria-modal": "true", tabindex: "-1" }, ...children);
+  const title = box.querySelector("h2");
+  if (title) box.setAttribute("aria-label", title.textContent || "");
+  const back = h("div", { class: "sheet-backdrop" }, box);
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === "Escape") return close();
+    if (e.key !== "Tab") return;
+    const stops = box.querySelectorAll<HTMLElement>("button:not([hidden]), input, a[href]");
+    if (!stops.length) return;
+    const edge = e.shiftKey ? stops[0] : stops[stops.length - 1];
+    if (document.activeElement === edge || (e.shiftKey && document.activeElement === box)) {
+      e.preventDefault();
+      (e.shiftKey ? stops[stops.length - 1] : stops[0]).focus();
+    }
+  };
+  function close() {
+    document.removeEventListener("keydown", onKey);
+    back.remove();
+    before?.focus?.({ preventScroll: true });
+  }
+  back.addEventListener("click", (e) => {
+    if (e.target === back) close();
+  });
+  document.addEventListener("keydown", onKey);
+  document.body.appendChild(back);
+  box.focus({ preventScroll: true });
+  return { el: box, close };
+}
+
+/** One tappable line in a sheet. */
+export function sheetRow(ic: string, label: string, onClick: () => void) {
+  return h("button", { class: "sheet-row", type: "button", onclick: onClick }, icon(ic, 20), h("span", null, label));
+}
+
+/** Clipboard with a fallback for plain-HTTP pages, where navigator.clipboard is missing. */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const t = h("textarea", { class: "offscreen", readonly: true });
+    t.value = text;
+    document.body.appendChild(t);
+    t.select();
+    let ok = false;
+    try {
+      ok = document.execCommand("copy");
+    } catch {}
+    t.remove();
+    return ok;
+  }
+}
+
+/** QR code and link for the room, so a phone can invite the next phone without a TV. */
+export function inviteSheet(code: string) {
+  const url = joinUrl(code);
+  const send = h("button", { class: "btn btn-primary btn-lg block", type: "button" }, icon("share", 18), h("span", null, "Share link"));
+  send.hidden = !navigator.share;
+  send.addEventListener("click", () => navigator.share({ title: "Awitloop", text: `Add songs to room ${code}`, url }).catch(() => {}));
+  const copy = h("button", { class: `btn btn-lg block ${send.hidden ? "btn-primary" : "btn-ghost"}`, type: "button" }, icon("copy", 18), h("span", null, "Copy link"));
+  copy.addEventListener("click", async () => toast((await copyText(url)) ? "Join link copied" : url));
+  openSheet(
+    disc("disc-qr", h("span", { class: "qr", html: qrSvg(url) })),
+    h("h2", null, "Invite singers"),
+    h("p", null, "Scan the disc, or enter ", led(code), " at ", location.host),
+    send,
+    copy,
+  );
+}
+
 /* ---------- theme ---------- */
+
+/** Match the phone's status bar to the page. */
+function paintThemeColor() {
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", currentTheme() === "dark" ? "#0b0b0b" : "#f5f5f5");
+}
 
 export function initTheme() {
   let t: string | null = null;
@@ -148,6 +232,7 @@ export function initTheme() {
     t = localStorage.getItem("awitloop:theme");
   } catch {}
   if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t);
+  paintThemeColor();
 }
 
 export function currentTheme(): "light" | "dark" {
@@ -156,18 +241,23 @@ export function currentTheme(): "light" | "dark" {
   return window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
 }
 
+export function toggleTheme() {
+  const next = currentTheme() === "dark" ? "light" : "dark";
+  document.documentElement.setAttribute("data-theme", next);
+  try {
+    localStorage.setItem("awitloop:theme", next);
+  } catch {}
+  paintThemeColor();
+}
+
 export function themeToggle() {
-  const btn = h("button", { class: "icon-btn", type: "button", title: "Toggle light / dark" });
+  const btn = h("button", { class: "icon-btn", type: "button", title: "Toggle light / dark", "aria-label": "Toggle light or dark theme" });
   const paint = () => {
     clear(btn);
     btn.appendChild(icon(currentTheme() === "dark" ? "sun" : "moon", 18));
   };
   btn.addEventListener("click", () => {
-    const next = currentTheme() === "dark" ? "light" : "dark";
-    document.documentElement.setAttribute("data-theme", next);
-    try {
-      localStorage.setItem("awitloop:theme", next);
-    } catch {}
+    toggleTheme();
     paint();
   });
   paint();

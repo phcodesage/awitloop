@@ -32,6 +32,16 @@ These come straight from user feedback on similar apps:
 | "Voice search next patch" | Voice search is built in, using the Web Speech API (en-PH / fil-PH). |
 | "The YouTube player is visible" | Player chrome is hidden: no controls, no related videos, no annotations, `youtube-nocookie` host. |
 
+## Install it on a phone
+
+Awitloop is an installable web app (PWA). A few seconds after a phone opens the landing page or a room, a small card offers to install it:
+
+- **Android (Chrome, Edge, Samsung Internet):** one tap. Other Android browsers get the menu steps.
+- **iPhone / iPad:** the Share → Add to Home Screen steps, since iOS has no install button for websites.
+- **Inside Facebook, Messenger, Instagram or TikTok:** those browsers can't install apps, so it explains how to open the page in a real one.
+
+"Not now" hides the card for 7 days. "Install app" stays available on the landing page and behind your name in the room. One-tap install and offline start need HTTPS (or `localhost`), so they don't work over a plain `http://192.168…` address.
+
 ## Stack
 
 - **Cloudflare Workers** serve the static app and the `/api/*` routes.

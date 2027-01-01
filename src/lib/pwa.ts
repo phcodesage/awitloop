@@ -1,10 +1,13 @@
 /* Installable app: service worker registration, the install prompt, and "last room". */
 
-let deferred: any = null;
+/* index.html catches the event early, in case it fires before this bundle has loaded. */
+let deferred: any = (window as any).__installEvent ?? null;
 const listeners = new Set<() => void>();
 
 export function initPwa() {
-  if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
+  if (isStandalone()) document.documentElement.classList.add("standalone");
+  // Built app only: in `vite dev` a cached shell would hide your edits.
+  if (import.meta.env.PROD && "serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
     window.addEventListener("load", () => {
       navigator.serviceWorker.register("/sw.js").catch(() => {
         /* offline support is a bonus; the app works without it */
@@ -14,10 +17,12 @@ export function initPwa() {
   window.addEventListener("beforeinstallprompt", (e) => {
     e.preventDefault(); // show our own button instead of the mini-infobar
     deferred = e;
+    write("awitloop:installed", null); // only offered when it isn't installed
     listeners.forEach((fn) => fn());
   });
   window.addEventListener("appinstalled", () => {
     deferred = null;
+    write("awitloop:installed", "1");
     listeners.forEach((fn) => fn());
   });
 }
@@ -30,12 +35,51 @@ function isIos(): boolean {
   return /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 }
 
-/** "native" = Chrome/Edge/Android can install with one tap; "ios" = needs Share → Add to Home Screen. */
-export function installMode(): "native" | "ios" | null {
+/** Facebook, Messenger, Instagram and friends open links in a browser that can't install apps. */
+function isInAppBrowser(): boolean {
+  return /FBAN|FBAV|FB_IAB|Instagram|Messenger|MicroMessenger|BytedanceWebview|musical_ly|TikTok|\bLine\//i.test(navigator.userAgent);
+}
+
+export function isPhone(): boolean {
+  return isIos() || /android.+mobile/i.test(navigator.userAgent);
+}
+
+/**
+ * "native": one tap (Chrome, Edge, Samsung Internet). "ios": Share, then Add to Home Screen.
+ * "menu": Android browsers that only install from their menu. "in-app": has to leave the app first.
+ */
+export function installMode(): "native" | "ios" | "menu" | "in-app" | null {
   if (isStandalone()) return null;
   if (deferred) return "native";
-  if (isIos()) return "ios";
-  return null;
+  if (read("awitloop:installed")) return null;
+  if (!isPhone()) return null;
+  if (isInAppBrowser()) return "in-app";
+  return isIos() ? "ios" : "menu";
+}
+
+const SNOOZE_MS = 7 * 24 * 3600 * 1000;
+
+export function snoozeInstall() {
+  write("awitloop:installSnooze", String(Date.now()));
+}
+
+export function installSnoozed(): boolean {
+  return Date.now() - Number(read("awitloop:installSnooze") || 0) < SNOOZE_MS;
+}
+
+function read(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function write(key: string, value: string | null) {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch {}
 }
 
 export function onInstallChange(fn: () => void) {

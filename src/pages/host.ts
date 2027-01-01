@@ -1,9 +1,10 @@
 import { SyncedPlayer } from "../lib/player";
+import { offerInstall } from "../lib/install";
 import { rememberRoom } from "../lib/pwa";
 import { RoomClient } from "../lib/room";
 import { Songbook } from "../lib/songbook";
 import { Transport } from "../lib/transport";
-import { brand, cleanTitle, disc, getName, h, icon, isTyping, joinUrl, led, qrSvg, themeToggle, toast } from "../lib/ui";
+import { brand, cleanTitle, copyText, disc, getName, h, icon, inviteSheet, isTyping, joinUrl, led, qrSvg, themeToggle, toast } from "../lib/ui";
 
 /** Laptop/desktop console: the screen and its deck on the left, the songbook on the right. */
 export function Host(root: HTMLElement, code: string) {
@@ -80,10 +81,9 @@ export function Host(root: HTMLElement, code: string) {
   const conn = h("span", { class: "conn", role: "status" });
   const codeBtn = h("button", { class: "room-code", type: "button", title: `Copy join link (${shortJoin})` }, h("span", { class: "room-code-label" }, "Room"), led(code), icon("copy", 14));
   codeBtn.addEventListener("click", () => {
-    navigator.clipboard?.writeText(joinUrl(code)).then(
-      () => toast("Join link copied"),
-      () => toast(joinUrl(code)),
-    );
+    // On a phone or tablet the QR on the idle screen is gone once a song plays; show it here.
+    if (window.matchMedia("(pointer: coarse)").matches) return inviteSheet(code);
+    copyText(joinUrl(code)).then((ok) => toast(ok ? "Join link copied" : joinUrl(code)));
   });
 
   const songbook = Songbook(room, { singer: () => getName() || "Host" });
@@ -109,6 +109,7 @@ export function Host(root: HTMLElement, code: string) {
     h("main", { class: "console-main" }, h("div", { class: "stage-col" }, screen, deck), h("aside", { class: "songbook-panel" }, songbook.el)),
   );
   root.appendChild(shell);
+  offerInstall(undefined, 4000);
 
   let lastItem = "";
   room.onState((s) => {
