@@ -7,8 +7,9 @@ export function Transport(room: RoomClient, opts: { big?: boolean } = {}) {
   const playIcon = h("span", { class: "disc-icon" });
   const playDisc = disc("disc-play", playIcon);
   const playBtn = h("button", { class: "disc-btn", type: "button", title: "Play / pause (Space)", "aria-label": "Play or pause" }, playDisc);
-  const skipBtn = h("button", { class: "ctrl", type: "button", title: "Skip (N)" }, icon("skip", 18));
-  const restartBtn = h("button", { class: "ctrl", type: "button", title: "Restart song" }, icon("restart", 18));
+  const skipBtn = h("button", { class: "ctrl", type: "button", title: "Skip (N)", "aria-label": "Skip song" }, icon("skip", 18));
+  const restartBtn = h("button", { class: "ctrl ctrl-restart", type: "button", title: "Restart song", "aria-label": "Restart song" }, icon("restart", 18));
+  const stopBtn = h("button", { class: "ctrl", type: "button", title: "Stop (S)", "aria-label": "Stop song" }, icon("stop", 18));
   const back = h("button", { class: "ctrl ctrl-seek", type: "button", title: "Back 10 seconds (←)", "aria-label": "Back 10 seconds" }, "−10");
   const fwd = h("button", { class: "ctrl ctrl-seek", type: "button", title: "Forward 10 seconds (→)", "aria-label": "Forward 10 seconds" }, "+10");
 
@@ -19,7 +20,7 @@ export function Transport(room: RoomClient, opts: { big?: boolean } = {}) {
   const dur = h("span", { class: "time led" }, "0:00");
 
   const progressRow = h("div", { class: "progress-row" }, cur, bar, dur);
-  const ctrlRow = h("div", { class: "ctrl-row" }, restartBtn, back, playBtn, fwd, skipBtn);
+  const ctrlRow = h("div", { class: "ctrl-row" }, restartBtn, back, playBtn, fwd, stopBtn, skipBtn);
   const el = h("div", { class: "transport" + (opts.big ? " big" : "") }, progressRow, ctrlRow);
 
   let status = "";
@@ -37,8 +38,11 @@ export function Transport(room: RoomClient, opts: { big?: boolean } = {}) {
   const seekBy = (d: number) => room.state?.current && room.send({ t: "seek", position: position() + d });
   const skip = () => room.send({ t: "skip", currentId: room.state?.current?.id ?? null });
 
+  const stop = () => room.state?.current && room.send({ t: "stop", currentId: room.state.current.id });
+
   playBtn.addEventListener("click", toggle);
   skipBtn.addEventListener("click", skip);
+  stopBtn.addEventListener("click", stop);
   restartBtn.addEventListener("click", () => room.send({ t: "restart" }));
   back.addEventListener("click", () => seekBy(-10));
   fwd.addEventListener("click", () => seekBy(10));
@@ -70,5 +74,5 @@ export function Transport(room: RoomClient, opts: { big?: boolean } = {}) {
   window.setInterval(frame, 250);
   room.onState(frame);
 
-  return { el, progressRow, ctrlRow, toggle, seekBy, skip };
+  return { el, progressRow, ctrlRow, toggle, seekBy, skip, stop };
 }

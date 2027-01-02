@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import type { ClientMsg, Member, QueueItem, Role, RoomState, ServerMsg, Song } from "../shared/protocol";
-import { positionAt } from "../shared/protocol";
+import { QUALITIES, REACTIONS, positionAt } from "../shared/protocol";
 
 interface Env {
   ROOMS: DurableObjectNamespace<Room>;
@@ -172,7 +172,8 @@ export class Room extends DurableObject<Env> {
           addedBy: att.name,
           addedAt: now,
         };
-        if (!s.current) {
+        // Stopped with songs waiting: stay stopped, and don't let a new song jump the line.
+        if (!s.current && !s.queue.length) {
           this.startItem(item, now);
         } else if (msg.next) {
           s.queue.unshift(item);
@@ -235,6 +236,13 @@ export class Room extends DurableObject<Env> {
         return this.advance(now);
       }
 
+      // Ends the song but keeps the queue; "play" picks up with the next one.
+      case "stop": {
+        if (!s.current || msg.currentId !== s.current.id) return false;
+        this.clearCurrent();
+        return true;
+      }
+
       case "ended": {
         if (!s.current || msg.currentId !== s.current.id) return false;
         return this.advance(now);
@@ -261,6 +269,18 @@ export class Room extends DurableObject<Env> {
         s.volume = v;
         return true;
       }
+
+      case "quality": {
+        if (!QUALITIES.includes(msg.value) || msg.value === (s.quality ?? "auto")) return false;
+        s.quality = msg.value;
+        return true;
+      }
+
+      // Passed straight on, never stored: a reaction only matters in the moment.
+      case "react": {
+        if (REACTIONS.some(([e]) => e === msg.emoji)) this.broadcast({ t: "reaction", emoji: msg.emoji, name: att.name }, ws ?? undefined);
+        return false;
+      }
     }
     return false;
   }
@@ -279,11 +299,16 @@ export class Room extends DurableObject<Env> {
       this.startItem(next, now);
     } else {
       if (!s.current && s.playback.status === "idle") return false;
-      if (s.current) s.history = [s.current, ...s.history].slice(0, MAX_HISTORY);
-      s.current = null;
-      s.playback = { status: "idle", anchor: 0, position: 0 };
+      this.clearCurrent();
     }
     return true;
+  }
+
+  private clearCurrent() {
+    const s = this.state!;
+    if (s.current) s.history = [s.current, ...s.history].slice(0, MAX_HISTORY);
+    s.current = null;
+    s.playback = { status: "idle", anchor: 0, position: 0 };
   }
 
   async alarm() {
@@ -369,7 +394,11 @@ export class Room extends DurableObject<Env> {
   }
 
   private broadcastToast(text: string, except?: WebSocket) {
-    const msg = JSON.stringify({ t: "toast", text } satisfies ServerMsg);
+    this.broadcast({ t: "toast", text }, except);
+  }
+
+  private broadcast(out: ServerMsg, except?: WebSocket) {
+    const msg = JSON.stringify(out);
     for (const ws of this.ctx.getWebSockets()) {
       if (ws === except) continue;
       try {

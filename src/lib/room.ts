@@ -25,6 +25,7 @@ export class RoomClient {
   private listeners = new Set<Listener>();
   private statusListeners = new Set<(s: ConnStatus) => void>();
   private toastListeners = new Set<(t: string, isError: boolean) => void>();
+  private reactionListeners = new Set<(emoji: string, name: string) => void>();
   private outbox: ClientMsg[] = [];
   private retry = 0;
   private offset = 0;
@@ -87,6 +88,7 @@ export class RoomClient {
       if (data.error) this.toastListeners.forEach((fn) => fn(data.error!, true));
       if (this.status === "offline" || this.status === "connecting") this.setStatus("polling");
     } catch {
+      if (msg.t === "react") return; // stale by the time the network is back
       // No network at all: hold it and send once the socket is back.
       this.outbox.push(msg);
     }
@@ -112,6 +114,16 @@ export class RoomClient {
 
   onToast(fn: (t: string, isError: boolean) => void) {
     this.toastListeners.add(fn);
+  }
+
+  onReaction(fn: (emoji: string, name: string) => void) {
+    this.reactionListeners.add(fn);
+  }
+
+  /** The server tells everyone else; the sender sees their own right away. */
+  react(emoji: string) {
+    this.send({ t: "react", emoji });
+    this.reactionListeners.forEach((fn) => fn(emoji, this.name));
   }
 
   close() {
@@ -225,6 +237,9 @@ export class RoomClient {
         break;
       case "toast":
         this.toastListeners.forEach((fn) => fn(msg.text, false));
+        break;
+      case "reaction":
+        this.reactionListeners.forEach((fn) => fn(msg.emoji, msg.name));
         break;
       case "error":
         this.toastListeners.forEach((fn) => fn(msg.text, true));

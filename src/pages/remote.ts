@@ -1,11 +1,14 @@
 import type { RoomState } from "../../shared/protocol";
 import { positionAt } from "../../shared/protocol";
 import { SyncedPlayer } from "../lib/player";
+import { qualityLabel, qualitySheet } from "../lib/quality";
+import { ReactionBar, ReactionLayer } from "../lib/reactions";
+import { holdUpdatesWhile } from "../lib/update";
 import { RoomClient, roomExists } from "../lib/room";
 import { Songbook } from "../lib/songbook";
 import { offerInstall, startInstall } from "../lib/install";
 import { installMode, rememberRoom } from "../lib/pwa";
-import { bootMessage, brand, clear, cleanTitle, currentTheme, disc, fmtTime, getName, h, icon, inviteSheet, led, openSheet, setName, sheetRow, toast, toggleTheme } from "../lib/ui";
+import { bootMessage, brand, clear, cleanTitle, currentTheme, disc, getName, h, icon, inviteSheet, led, openSheet, setName, sheetRow, toast, toggleTheme } from "../lib/ui";
 
 /** Phone remote: the songbook, plus a mini transport for whoever's holding the mic. */
 export async function Remote(root: HTMLElement, code: string) {
@@ -47,6 +50,7 @@ export async function Remote(root: HTMLElement, code: string) {
       h("h2", null, "Singing as"),
       form,
       sheetRow(currentTheme() === "dark" ? "sun" : "moon", currentTheme() === "dark" ? "Use light theme" : "Use dark theme", act(toggleTheme)),
+      sheetRow("gear", `Video quality: ${qualityLabel(room)}`, act(() => qualitySheet(room))),
       installMode() ? sheetRow("phone", "Install app", act(startInstall)) : null,
       sheetRow("logout", "Leave room", () => (location.href = "/")),
     );
@@ -62,9 +66,15 @@ export async function Remote(root: HTMLElement, code: string) {
   const npTitle = h("div", { class: "mini-title" }, "Nothing playing");
   const npSub = h("div", { class: "mini-sub" }, "Queue a song to start");
   const npFill = h("div", { class: "mini-fill" });
-  const npTime = led("", "led-sm mini-time");
   const playBtn = h("button", { class: "ctrl ctrl-hot", type: "button", title: "Play / pause", "aria-label": "Play or pause" });
   const skipBtn = h("button", { class: "ctrl", type: "button", title: "Skip", "aria-label": "Skip song" }, icon("skip", 16));
+  const stopBtn = h("button", { class: "ctrl", type: "button", title: "Stop", "aria-label": "Stop song" }, icon("stop", 16));
+  stopBtn.addEventListener("click", () => {
+    const cur = room.state?.current;
+    if (!cur) return;
+    room.send({ t: "stop", currentId: cur.id });
+    toast("Stopped. Press play for the next song.");
+  });
   playBtn.addEventListener("click", () => room.send({ t: room.state?.playback.status === "playing" ? "pause" : "play" }));
   skipBtn.addEventListener("click", () => {
     const cur = room.state?.current;
@@ -86,14 +96,14 @@ export async function Remote(root: HTMLElement, code: string) {
   const paintWhere = (s: RoomState | null) => {
     const stage = s?.members.some((m) => m.role === "stage");
     const host = s?.members.some((m) => m.role === "host");
-    if (phonePlayer) where.textContent = "Playing on this phone";
-    else if (stage) where.textContent = "Sound is playing on the TV";
-    else if (host) where.textContent = "Sound is playing on the host's screen";
-    else where.textContent = "No screen is playing sound right now";
+    if (phonePlayer) where.textContent = "Sound on this phone";
+    else if (stage) where.textContent = "Sound on the TV";
+    else if (host) where.textContent = "Sound on the host's screen";
+    else where.textContent = "No sound playing yet";
     mini.classList.toggle("here", !!phonePlayer);
     clear(hereBtn);
     hereBtn.appendChild(icon(phonePlayer ? "mute" : "volume", 14));
-    hereBtn.appendChild(h("span", null, phonePlayer ? "Stop" : "Play here"));
+    hereBtn.appendChild(h("span", null, phonePlayer ? "Turn off" : "Play here"));
   };
 
   hereBtn.addEventListener("click", () => {
@@ -123,8 +133,8 @@ export async function Remote(root: HTMLElement, code: string) {
     { class: "mini-player" },
     h("div", { class: "mini-progress" }, npFill),
     phoneScreen,
-    h("div", { class: "where" }, icon("volume", 14), where, hereBtn),
-    h("div", { class: "mini-row" }, npDisc, h("div", { class: "mini-text", onclick: () => songbook.setTab("queue") }, npTitle, npSub), npTime, playBtn, skipBtn),
+    h("div", { class: "mini-row" }, npDisc, h("div", { class: "mini-text", onclick: () => songbook.setTab("queue") }, npTitle, npSub, where), hereBtn),
+    h("div", { class: "mini-controls" }, playBtn, stopBtn, skipBtn, ReactionBar(room)),
   );
 
   const conn = h("span", { class: "conn" });
@@ -139,19 +149,22 @@ export async function Remote(root: HTMLElement, code: string) {
       songbook.tabs,
     ),
   );
+  root.appendChild(ReactionLayer(room));
+  holdUpdatesWhile(() => !!phonePlayer);
   offerInstall((card) => mini.parentNode!.insertBefore(card, mini), 4000);
 
   let status = "";
   room.onState((s) => {
     paintWhere(s);
     mini.classList.toggle("idle", !s.current);
+    mini.classList.toggle("empty-room", !s.current && !s.queue.length);
     if (s.current) {
       npThumb.src = s.current.thumb;
       npTitle.textContent = cleanTitle(s.current.title);
       npSub.textContent = s.queue.length ? `${s.current.singer} is singing, ${s.queue.length} up next` : `${s.current.singer} is singing`;
     } else {
       npTitle.textContent = "Nothing playing";
-      npSub.textContent = s.queue.length ? `${s.queue.length} in queue` : "Queue a song to start";
+      npSub.textContent = s.queue.length ? `${s.queue.length} in queue, press play` : "Queue a song to start";
     }
     npDisc.classList.toggle("spinning", s.playback.status === "playing");
     if (s.playback.status !== status) {
@@ -169,8 +182,6 @@ export async function Remote(root: HTMLElement, code: string) {
     const d = s?.current?.duration ?? 0;
     const p = s ? positionAt(s.playback, room.now()) : 0;
     npFill.style.width = d ? `${Math.min(100, (p / d) * 100)}%` : "0%";
-    if (s?.current && d) npTime.textContent = `${fmtTime(p)} / ${fmtTime(d)}`;
-    else npTime.textContent = "";
   }, 1000);
 }
 

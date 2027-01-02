@@ -3,7 +3,7 @@
 // - Hashed build assets are cached forever; everything else revalidates in the background.
 // - Room traffic (/api/*, WebSockets) and YouTube are never cached: they must be live.
 
-const VERSION = "awitloop-v2";
+const VERSION = "awitloop-v3";
 const SHELL = ["/", "/manifest.webmanifest", "/favicon.svg", "/icons/icon-192.png", "/icons/icon-512.png", "/icons/apple-touch-icon.png"];
 
 self.addEventListener("install", (event) => {
@@ -40,7 +40,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith("/api/")) return;
+  if (url.pathname.startsWith("/api/") || url.pathname === "/version.json") return;
 
   // Page loads: fresh from the network when possible, the cached shell when not.
   if (req.mode === "navigate") {
@@ -48,7 +48,7 @@ self.addEventListener("fetch", (event) => {
       (async () => {
         try {
           const res = await fetch(req);
-          if (res.ok) (await caches.open(VERSION)).put("/", res.clone());
+          if (res.ok) event.waitUntil(storeShell(res.clone()));
           return res;
         } catch {
           return (await caches.match("/")) || Response.error();
@@ -64,6 +64,20 @@ self.addEventListener("fetch", (event) => {
   }
   event.respondWith(staleWhileRevalidate(req));
 });
+
+/** Save the page for offline use, with the files it needs, and drop files from older builds. */
+async function storeShell(res) {
+  const cache = await caches.open(VERSION);
+  const html = await res.clone().text();
+  const wanted = new Set(html.match(/\/assets\/[\w.-]+\.(?:js|css)/g) || []);
+  if (!wanted.size) return;
+  for (const path of wanted) if (!(await cache.match(path))) await cache.add(path);
+  await cache.put("/", res);
+  for (const req of await cache.keys()) {
+    const { pathname } = new URL(req.url);
+    if (pathname.startsWith("/assets/") && !wanted.has(pathname)) await cache.delete(req);
+  }
+}
 
 async function cacheFirst(req) {
   const hit = await caches.match(req);

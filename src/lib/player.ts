@@ -16,6 +16,14 @@ const DRIFT_TOLERANCE = 0.15;
 /** Minimum gap between corrective seeks, so a slow TV never stutters in a loop. */
 const SEEK_COOLDOWN_MS = 4000;
 
+/** Player width, in real pixels, that makes YouTube pick each quality. */
+const WIDTH_FOR = { "1080": 1920, "720": 1280, "480": 640 } as const;
+/** Auto's ceilings, best first. 0 = the screen's own size. */
+const AUTO_STEPS = [0, 1280, 640];
+/** Buffering this long means the internet can't keep up (short dips after a seek are normal). */
+const STALL_MS = 1500;
+const LONG_STALL_MS = 4000;
+
 let apiPromise: Promise<void> | null = null;
 function loadApi(): Promise<void> {
   if (apiPromise) return apiPromise;
@@ -62,6 +70,16 @@ export class SyncedPlayer {
    */
   private seekLead = 0.12;
   private pendingMeasure = 0;
+  private fit = document.createElement("div");
+  private scaler = document.createElement("div");
+  private layoutKey = "";
+  /* Auto quality: which ceiling we're on, and what the connection has been doing. */
+  private step = slowConnection() ? 2 : 0;
+  private stalls: number[] = [];
+  private bufferingSince = 0;
+  private bufferExcused = false;
+  private stepChangedAt = Date.now();
+  private climbAfter = 3 * 60_000;
   // Optimistic: many browsers allow sound after an earlier click. watchAutoplay() corrects us.
   unlocked = true;
 
@@ -73,8 +91,14 @@ export class SyncedPlayer {
     const mount = document.createElement("div");
     const shield = document.createElement("div");
     shield.className = "video-shield";
-    host.appendChild(mount);
+    this.fit.className = "video-fit";
+    this.scaler.className = "video-scale";
+    this.scaler.appendChild(mount);
+    this.fit.appendChild(this.scaler);
+    host.appendChild(this.fit);
     host.appendChild(shield);
+    this.layout();
+    window.addEventListener("resize", this.layout);
     loadApi().then(() => {
       if (!mount.isConnected) return;
       this.yt = new window.YT.Player(mount, {
@@ -144,7 +168,70 @@ export class SyncedPlayer {
     window.setTimeout(() => this.sync(true), 600); // after the wake-up clock pings land
   };
 
+  /**
+   * YouTube ignores quality requests and picks by player size, so quality is set through
+   * size: the player runs at, say, 640 px wide and is scaled up to fill the screen.
+   * The box is always 16:9, so wide screens never crop the lyrics.
+   */
+  private layout = () => {
+    const W = this.host.clientWidth;
+    const H = this.host.clientHeight;
+    if (!W || !H) return;
+    const w = Math.min(W, (H * 16) / 9);
+    const dpr = window.devicePixelRatio || 1;
+    const q = this.room.state?.quality ?? "auto";
+    let inner = w;
+    if (q !== "auto") inner = WIDTH_FOR[q] / dpr;
+    else if (AUTO_STEPS[this.step]) inner = Math.min(w, AUTO_STEPS[this.step] / dpr);
+    inner = Math.max(200, Math.round(inner)); // YouTube's minimum player size
+
+    const key = `${W}x${H}:${inner}`;
+    if (key === this.layoutKey) return;
+    this.layoutKey = key;
+    const h = (w * 9) / 16;
+    Object.assign(this.fit.style, { width: `${w}px`, height: `${h}px`, left: `${(W - w) / 2}px`, top: `${(H - h) / 2}px` });
+    Object.assign(this.scaler.style, { width: `${inner}px`, height: `${(inner * 9) / 16}px`, transform: `scale(${w / inner})` });
+  };
+
+  /** Notice when the connection can't keep up, and lower (later raise) Auto's ceiling. */
+  private watchConnection() {
+    const now = Date.now();
+    if (this.bufferingSince && !this.bufferExcused) {
+      const waited = now - this.bufferingSince;
+      if (waited > LONG_STALL_MS) {
+        this.bufferExcused = true; // count each stall once
+        this.stalls.push(now);
+        this.lowerStep(now);
+      }
+    }
+    this.stalls = this.stalls.filter((t) => now - t < 60_000);
+    if (this.step > 0 && !this.stalls.length && now - this.stepChangedAt > this.climbAfter) {
+      this.step--;
+      this.stepChangedAt = now;
+    }
+  }
+
+  private endBuffering() {
+    const waited = Date.now() - this.bufferingSince;
+    if (this.bufferingSince && !this.bufferExcused && waited > STALL_MS) {
+      this.stalls.push(Date.now());
+      if (this.stalls.length >= 2) this.lowerStep(Date.now());
+    }
+    this.bufferingSince = 0;
+  }
+
+  private lowerStep(now: number) {
+    // Climbing back is what broke it: wait longer before trying again.
+    if (now - this.stepChangedAt < 60_000 && this.step > 0) this.climbAfter = Math.min(this.climbAfter * 2, 30 * 60_000);
+    const px = this.fit.clientWidth * (window.devicePixelRatio || 1);
+    do this.step = Math.min(this.step + 1, AUTO_STEPS.length - 1);
+    while (this.step < AUTO_STEPS.length - 1 && AUTO_STEPS[this.step] >= px);
+    this.stepChangedAt = now;
+    this.layout();
+  }
+
   destroy() {
+    window.removeEventListener("resize", this.layout);
     document.removeEventListener("visibilitychange", this.onVisible);
     this.unsubscribe();
     clearInterval(this.tickTimer);
@@ -163,6 +250,7 @@ export class SyncedPlayer {
 
   sync(force = false) {
     const s = this.room.state;
+    this.layout();
     if (!this.ready || !s) return;
     this.applyMute();
 
@@ -220,7 +308,9 @@ export class SyncedPlayer {
       this.seekLead = Math.max(0, Math.min(1.5, this.seekLead - drift * 0.8));
     }
 
-    if (force || (Math.abs(drift) > DRIFT_TOLERANCE && sinceSeek > SEEK_COOLDOWN_MS && state === YT_STATE.PLAYING)) {
+    // Every jump throws away buffered video, so on a struggling connection jump less often.
+    const cooldown = SEEK_COOLDOWN_MS * Math.min(8, 2 ** this.stalls.length);
+    if (force || (Math.abs(drift) > DRIFT_TOLERANCE && sinceSeek > cooldown && state === YT_STATE.PLAYING)) {
       this.lastSeekAt = Date.now();
       this.pendingMeasure = 1;
       this.yt.seekTo(target + this.seekLead, true);
@@ -229,6 +319,8 @@ export class SyncedPlayer {
 
   private tick() {
     const s = this.room.state;
+    this.layout();
+    this.watchConnection();
     if (!this.ready || !s?.current) {
       this.opts.onTick?.(0, 0);
       return;
@@ -263,6 +355,13 @@ export class SyncedPlayer {
 
   private onStateChange(state: number) {
     const s = this.room.state;
+    if (state === YT_STATE.BUFFERING) {
+      if (!this.bufferingSince) {
+        this.bufferingSince = Date.now();
+        this.bufferExcused = false;
+      }
+    } else if (state === YT_STATE.PLAYING) this.endBuffering();
+    else this.bufferingSince = 0;
     if (!s?.current) return;
     if (state === YT_STATE.ENDED && this.reportedEnd !== s.current.id) {
       this.reportedEnd = s.current.id;
@@ -283,4 +382,10 @@ export class SyncedPlayer {
     // 100: removed/private, 101/150: embedding disabled, 2/5: bad id / html5 error.
     this.room.send({ t: "unplayable", currentId: s.current.id, code });
   }
+}
+
+/** Phones on mobile data can tell us up front; start low instead of stalling first. */
+function slowConnection(): boolean {
+  const c = (navigator as any).connection;
+  return !!c && (c.saveData === true || /2g|3g/.test(c.effectiveType || ""));
 }

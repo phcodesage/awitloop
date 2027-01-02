@@ -1,6 +1,8 @@
 import type { RoomState } from "../../shared/protocol";
 import { positionAt } from "../../shared/protocol";
 import { SyncedPlayer } from "../lib/player";
+import { ReactionLayer } from "../lib/reactions";
+import { holdUpdatesWhile } from "../lib/update";
 import { RoomClient, createRoom, roomExists } from "../lib/room";
 import { rememberRoom } from "../lib/pwa";
 import { bootMessage, brand, clear, cleanTitle, disc, fmtTime, h, icon, joinUrl, led, qrSvg, toast } from "../lib/ui";
@@ -73,7 +75,7 @@ export async function Stage(root: HTMLElement, code: string) {
   const soundGate = h("button", { class: "gate", type: "button", hidden: true }, h("span", { class: "gate-ic" }, icon("volume", 36)), h("span", null, "Press OK to turn on sound"));
   const connBanner = h("div", { class: "tv-conn", hidden: true }, "Reconnecting…");
 
-  const stage = h("div", { class: "tv-stage is-idle" }, videoHost, idle, lowerThird, upNext, cornerQr, soundGate, connBanner, welcome);
+  const stage = h("div", { class: "tv-stage is-idle" }, videoHost, idle, lowerThird, upNext, cornerQr, ReactionLayer(room), soundGate, connBanner, welcome);
   root.appendChild(stage);
 
   const player = new SyncedPlayer(videoHost, room, {
@@ -104,9 +106,17 @@ export async function Stage(root: HTMLElement, code: string) {
     if (!soundGate.hidden && (e.key === "Enter" || k === 13)) return player.unlock();
     if (!s) return;
     if (k === 415 || k === 10252 || e.key === "MediaPlayPause" || e.key === " ") room.send({ t: s.playback.status === "playing" ? "pause" : "play" });
+    else if (k === 413 || e.key === "MediaStop") s.current && room.send({ t: "stop", currentId: s.current.id });
     else if (k === 19 || e.key === "MediaPause") room.send({ t: "pause" });
     else if (k === 417 || e.key === "MediaTrackNext" || e.key === "MediaFastForward") room.send({ t: "skip", currentId: s.current?.id ?? null });
     else if (k === 412 || e.key === "MediaRewind") room.send({ t: "seek", position: positionAt(s.playback, room.now()) - 10 });
+  });
+
+  // Reloading a TV brings back "Press OK", so only do it when the room has gone quiet.
+  let lastBusy = Date.now();
+  holdUpdatesWhile(() => {
+    if (room.state?.current || room.state?.queue.length) lastBusy = Date.now();
+    return document.body.contains(stage) && !document.body.contains(welcome) && Date.now() - lastBusy < 10 * 60_000;
   });
 
   room.onStatus((st) => (connBanner.hidden = st !== "offline"));

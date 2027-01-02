@@ -32,6 +32,14 @@ These come straight from user feedback on similar apps:
 | "Voice search next patch" | Voice search is built in, using the Web Speech API (en-PH / fil-PH). |
 | "The YouTube player is visible" | Player chrome is hidden: no controls, no related videos, no annotations, `youtube-nocookie` host. |
 
+## Slow internet
+
+**Video quality** (on the video in the host view, or behind your name on a phone) applies to every screen in the room: Auto, 1080p, 720p or 480p. YouTube no longer accepts quality requests from embedded players and picks by player size, so Awitloop sizes the player to match and scales it to fit. Auto also watches for stalls: two within a minute, or one long one, lowers the limit, and it climbs back after a few smooth minutes. YouTube itself goes below 480p when it has to.
+
+## Updates
+
+Each build is stamped and served as `/version.json`. Open pages and installed apps check it every few minutes and whenever they come back to the front, then reload once nobody is touching the screen. A screen that is playing a song waits for the song to end, and a TV waits until the room has been quiet for 10 minutes.
+
 ## Install it on a phone
 
 Awitloop is an installable web app (PWA). A few seconds after a phone opens the landing page or a room, a small card offers to install it:
@@ -91,7 +99,7 @@ Handy for debugging sync: open the browser console on any playing screen and run
 
 ## Keyboard (host console)
 
-`Space` play/pause · `←`/`→` ±10 s · `N` skip · `F` fullscreen · `/` focus search
+`Space` play/pause · `←`/`→` ±10 s · `N` skip · `S` stop · `F` fullscreen · `/` focus search
 
 ## FAQ
 

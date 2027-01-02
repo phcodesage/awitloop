@@ -18,6 +18,20 @@ export interface QueueItem extends Song {
   addedAt: number;
 }
 
+/** What people can send while someone sings: emoji and its spoken name. */
+export const REACTIONS: readonly (readonly [string, string])[] = [
+  ["👏", "Clap"],
+  ["❤️", "Love"],
+  ["🔥", "Fire"],
+  ["😂", "Laugh"],
+  ["😭", "Crying"],
+  ["💯", "Perfect score"],
+];
+
+/** Highest video quality screens ask for. "auto" also steps down by itself on slow internet. */
+export type Quality = "auto" | "1080" | "720" | "480";
+export const QUALITIES: readonly Quality[] = ["auto", "1080", "720", "480"];
+
 export type PlaybackStatus = "idle" | "playing" | "paused";
 
 export interface Playback {
@@ -49,6 +63,8 @@ export interface RoomState {
   members: Member[];
   /** Volume 0-100 applied by every stage/host screen. */
   volume: number;
+  /** Missing in rooms made before this setting existed; treat as "auto". */
+  quality?: Quality;
 }
 
 export type ClientMsg =
@@ -61,10 +77,13 @@ export type ClientMsg =
   | { t: "pause" }
   | { t: "seek"; position: number }
   | { t: "skip"; currentId: string | null }
+  | { t: "stop"; currentId: string | null }
   | { t: "restart" }
   | { t: "ended"; currentId: string }
   | { t: "unplayable"; currentId: string; code: number }
   | { t: "volume"; value: number }
+  | { t: "quality"; value: Quality }
+  | { t: "react"; emoji: string }
   | { t: "duration"; currentId: string; seconds: number };
 
 export type ServerMsg =
@@ -72,6 +91,7 @@ export type ServerMsg =
   | { t: "pong"; c: number; s: number }
   | { t: "welcome"; memberId: string }
   | { t: "toast"; text: string }
+  | { t: "reaction"; emoji: string; name: string }
   | { t: "error"; text: string };
 
 export const ROOM_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";

@@ -1,5 +1,8 @@
 import { SyncedPlayer } from "../lib/player";
 import { offerInstall } from "../lib/install";
+import { qualityLabel, qualitySheet } from "../lib/quality";
+import { ReactionBar, ReactionLayer } from "../lib/reactions";
+import { holdUpdatesWhile } from "../lib/update";
 import { rememberRoom } from "../lib/pwa";
 import { RoomClient } from "../lib/room";
 import { Songbook } from "../lib/songbook";
@@ -35,7 +38,11 @@ export function Host(root: HTMLElement, code: string) {
   const videoHost = h("div", { class: "video" });
   const mutedBadge = h("button", { class: "screen-badge", type: "button", hidden: true, title: "Play sound on this computer too" }, icon("mute", 14), h("span", null, "Sound is on the TV"));
   const fsBtn = h("button", { class: "screen-fs", type: "button", title: "Fullscreen (F)", "aria-label": "Fullscreen" }, icon("expand", 16));
-  const screen = h("div", { class: "screen is-idle" }, videoHost, idle, gate, mutedBadge, fsBtn);
+  const qText = h("span", null, "Auto");
+  const qBtn = h("button", { class: "screen-fs screen-q", type: "button", title: "Video quality" }, icon("gear", 16), qText);
+  qBtn.addEventListener("click", () => qualitySheet(room));
+  const screen = h("div", { class: "screen is-idle" }, videoHost, idle, ReactionLayer(room), gate, mutedBadge, qBtn, fsBtn);
+  holdUpdatesWhile(() => !!room.state?.current);
   fsBtn.addEventListener("click", () => fullscreen(screen));
 
   const player = new SyncedPlayer(videoHost, room, {
@@ -106,7 +113,7 @@ export function Host(root: HTMLElement, code: string) {
         h("a", { class: "icon-btn", href: "/", title: "Leave room", "aria-label": "Leave room" }, icon("logout", 18)),
       ),
     ),
-    h("main", { class: "console-main" }, h("div", { class: "stage-col" }, screen, deck), h("aside", { class: "songbook-panel" }, songbook.el)),
+    h("main", { class: "console-main" }, h("div", { class: "stage-col" }, screen, deck), h("aside", { class: "songbook-panel" }, ReactionBar(room), songbook.el)),
   );
   root.appendChild(shell);
   offerInstall(undefined, 4000);
@@ -116,8 +123,10 @@ export function Host(root: HTMLElement, code: string) {
     (people.querySelector(".led") as HTMLElement).textContent = String(s.members.length);
     if (document.activeElement !== vol) vol.value = String(s.volume);
     screen.classList.toggle("is-idle", !s.current);
+    shell.classList.toggle("has-song", !!s.current);
+    qText.textContent = qualityLabel(room);
     titleEl.textContent = s.current ? cleanTitle(s.current.title) : "Nothing playing";
-    singerEl.textContent = s.current ? `${s.current.singer} is singing` : "Queue a song and it starts right away.";
+    singerEl.textContent = s.current ? `${s.current.singer} is singing` : s.queue.length ? "Stopped. Press play for the next song." : "Queue a song and it starts right away.";
     const next = s.queue[0];
     nextEl.textContent = next ? `Next: ${next.singer}, ${cleanTitle(next.title)}` : "";
     shell.classList.toggle("is-playing", s.playback.status === "playing");
@@ -139,6 +148,7 @@ export function Host(root: HTMLElement, code: string) {
     else if (e.key === "ArrowLeft") (e.preventDefault(), transport.seekBy(-10));
     else if (e.key === "ArrowRight") (e.preventDefault(), transport.seekBy(10));
     else if (e.key === "n" || e.key === "N") transport.skip();
+    else if (e.key === "s" || e.key === "S") transport.stop();
     else if (e.key === "f" || e.key === "F") fullscreen(screen);
     else if (e.key === "/") (e.preventDefault(), songbook.focusSearch());
   });

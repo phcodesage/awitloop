@@ -1287,6 +1287,16 @@ button.room-code:hover {
   height: 100%;
   overflow: hidden;
 }
+.video-fit,
+.video-scale {
+  position: absolute;
+  overflow: hidden;
+}
+.video-scale {
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+}
 .video iframe {
   position: absolute;
   top: -80px;
@@ -1545,6 +1555,7 @@ button.room-code:hover {
   display: none;
 }
 .name-btn {
+  min-width: 44px;
   display: inline-flex;
   align-items: center;
   height: 40px;
@@ -1591,32 +1602,14 @@ button.room-code:hover {
   box-shadow: var(--led-glow);
   transition: width 1s linear;
 }
-.where {
-  display: flex;
-  align-items: center;
-  margin-bottom: 10px;
-  font-size: 13px;
-  color: var(--haze);
-}
-.where .ic {
-  margin-right: 8px;
-  color: var(--hot);
-}
 .where-text {
-  flex: 1;
-  min-width: 0;
+  display: block;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--haze);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-.here-btn {
-  margin-left: 10px;
-  height: 30px;
-  flex: none;
-}
-.songbook.compact .here-btn span,
-.here-btn span {
-  display: inline;
 }
 .phone-screen {
   position: relative;
@@ -1669,14 +1662,6 @@ button.room-code:hover {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-.mini-time {
-  font-size: 12px;
-}
-@media (max-width: 560px) {
-  .mini-time {
-    display: none;
-  }
 }
 .sheet-backdrop {
   position: fixed;
@@ -2706,18 +2691,55 @@ html.tv body {
 .remote .mini-player {
   padding: 4px 16px 8px;
 }
-.remote .where {
-  margin-bottom: 0;
-}
-/* Nothing is playing, so there is no sound to locate. */
-.remote .mini-player.idle:not(.here) .where,
-.remote .mini-player.idle .ctrl:last-child {
-  display: none;
-}
 .remote .mini-player.idle {
   padding-top: 8px;
 }
+.mini-controls {
+  display: flex;
+  align-items: center;
+  margin-top: 6px;
+}
+.mini-controls .ctrl {
+  margin-right: 8px;
+}
+.mini-controls .react-bar {
+  flex: 1;
+  min-width: 0;
+  padding-left: 4px;
+}
+/* With height to spare, reactions get their own row so all six are in reach. */
+@media (min-height: 620px) and (max-width: 560px) {
+  .mini-controls {
+    flex-wrap: wrap;
+  }
+  .mini-controls .ctrl {
+    flex: 1;
+    border-radius: 40px;
+  }
+  .mini-controls .ctrl:nth-child(3) {
+    margin-right: 0;
+  }
+  .mini-controls .react-bar {
+    order: -1;
+    flex: 1 1 100%;
+    margin-bottom: 4px;
+    padding: 0;
+  }
+  .mini-player.idle .ctrl-hot {
+    margin-right: 0;
+  }
+}
+/* Nothing playing: no sound to locate, nothing to stop, nobody to cheer for. */
+.mini-player.idle:not(.here) .here-btn,
+.mini-player.idle .where-text,
+.mini-player.idle .ctrl:not(.ctrl-hot),
+.mini-player.idle .react-bar,
+.mini-player.empty-room .mini-controls {
+  display: none;
+}
 .here-btn {
+  flex: none;
+  min-width: 44px;
   height: 44px;
   margin-right: -12px;
   border-color: transparent;
@@ -2852,11 +2874,8 @@ html.tv body {
   .console-main {
     display: block;
   }
-  .stage-col {
-    display: contents; /* lets the screen stick for the whole page, not just its column */
-  }
   .deck {
-    margin-bottom: 20px;
+    margin-bottom: 12px;
   }
   .console .songbook,
   .songbook-panel {
@@ -2866,12 +2885,59 @@ html.tv body {
     overflow: visible;
   }
 }
+/* While a song is on, the video and its controls stay put and the songs scroll under them. */
 @media (max-width: 1060px) and (orientation: portrait) {
-  .screen {
+  .console.has-song .stage-col {
     position: -webkit-sticky;
     position: sticky;
-    top: 8px;
+    top: 0;
     z-index: 10;
+    margin: 0 -12px 12px;
+    padding: max(8px, env(safe-area-inset-top)) 12px 0;
+    background: var(--night);
+    box-shadow: 0 1px 0 var(--groove);
+  }
+  .console.has-song .deck {
+    margin: 0;
+    padding: 0 0 8px;
+  }
+  .console.has-song .deck-row {
+    margin-top: -4px;
+  }
+}
+@media (max-width: 520px) and (orientation: portrait) {
+  .console.has-song .screen {
+    border-radius: 14px;
+  }
+  .console.has-song .deck-row {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+  .console.has-song .np {
+    display: flex;
+    justify-content: center;
+    align-items: baseline;
+  }
+  .console.has-song .np-title {
+    font-size: 15px;
+  }
+  .console.has-song .np-singer {
+    flex: none;
+    margin: 0 0 0 8px;
+    font-size: 13px;
+  }
+  .console.has-song .np-next {
+    display: none;
+  }
+  .console .disc-play {
+    width: 60px;
+    height: 60px;
+  }
+  .console .ctrl-row > .disc-btn {
+    margin-left: 8px;
+    margin-right: 0;
   }
 }
 @media (max-width: 520px) {
@@ -2897,9 +2963,11 @@ html.tv body {
   .ctrl-seek {
     width: 44px;
   }
-  .console .disc-play {
-    width: 72px;
-    height: 72px;
+  .ctrl-restart {
+    display: none; /* drag the bar back instead */
+  }
+  .console .ctrl-row > .ctrl-restart + * {
+    margin-left: 0;
   }
   .join-label {
     display: none;
@@ -2919,10 +2987,7 @@ html.tv body {
 }
 
 /* Narrow phones: "Reconnecting…" becomes a dot so the header stays on one line. */
-@media (max-width: 430px) {
-  .remote-bar {
-    padding: 0 12px;
-  }
+@media (max-width: 430px), (max-height: 500px) and (orientation: landscape) {
   .remote-bar .conn:not(:empty),
   .console-bar .conn:not(:empty) {
     flex: none;
@@ -2932,6 +2997,11 @@ html.tv body {
     border-radius: 50%;
     background: var(--hot);
     color: transparent;
+  }
+}
+@media (max-width: 430px) {
+  .remote-bar {
+    padding: 0 12px;
   }
   .remote-main {
     padding: 4px 12px 0;
@@ -2996,35 +3066,26 @@ html.tv body {
     overflow: hidden;
     box-shadow: 0 0 0 1px var(--groove);
   }
-  .remote .mini-row {
+  .mini-controls {
     flex-wrap: wrap;
   }
-  .remote .mini-text {
-    flex: 1 1 120px;
-  }
-  .remote .mini-row .ctrl {
+  .mini-controls .ctrl {
     flex: 1;
-    margin: 10px 0 0;
-  }
-  .remote .mini-row .ctrl {
     border-radius: 40px;
   }
-  .remote .mini-row .ctrl + .ctrl {
-    margin-left: 8px;
+  .mini-controls .ctrl:nth-child(3) {
+    margin-right: 0;
   }
-  .remote .where {
-    flex-wrap: wrap;
-  }
-  .remote .where > .ic,
-  .remote .mini-time {
-    display: none;
-  }
-  .remote .where-text {
+  .mini-controls .react-bar {
     flex: 1 1 100%;
-    padding-top: 4px;
+    margin-top: 4px;
+    padding: 0;
   }
   .remote .here-btn {
-    margin: 0 0 0 -14px;
+    padding: 0 8px;
+  }
+  .remote .here-btn span {
+    display: none;
   }
   .remote .install-card {
     position: fixed;
@@ -3083,6 +3144,11 @@ html.tv body {
     width: 44px;
     padding: 0;
   }
+  .console .ctrl-row > * + *,
+  .console .ctrl-row > .disc-btn {
+    margin-left: 6px;
+    margin-right: 0;
+  }
   .console .songbook,
   .songbook-panel {
     height: auto;
@@ -3125,4 +3191,182 @@ html.tv body {
     animation: none;
     transition: none;
   }
+}
+@media (max-height: 500px) and (max-width: 660px) and (orientation: landscape) {
+  .ctrl-restart {
+    display: none;
+  }
+}
+
+/* ==========================================================================
+   Reactions and video quality
+   ========================================================================== */
+
+.react-bar {
+  display: flex;
+  justify-content: space-between;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.react-bar::-webkit-scrollbar {
+  display: none;
+}
+.react-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  font-size: 23px;
+  line-height: 1;
+  transition: transform 0.12s;
+}
+.react-btn:active {
+  transform: scale(1.35);
+}
+.songbook-panel .react-bar {
+  flex: none;
+  display: none;
+  margin-bottom: 10px;
+}
+.has-song .songbook-panel .react-bar {
+  display: flex;
+}
+
+/* A strip up the left edge: lyrics sit in the middle, the QR code on the right. */
+.reactions {
+  position: absolute;
+  z-index: 3;
+  left: 2%;
+  bottom: 0;
+  width: 20%;
+  height: 100%;
+  pointer-events: none;
+}
+.reaction {
+  position: absolute;
+  bottom: 4%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  animation: float-up 3.5s ease-out both;
+}
+.reaction-emoji {
+  font-size: 34px;
+  line-height: 1.1;
+}
+.reaction-name {
+  max-width: 120px;
+  padding: 2px 8px;
+  border-radius: 20px;
+  background: rgba(11, 11, 11, 0.8);
+  color: #f5f5f5;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@keyframes float-up {
+  0% {
+    opacity: 0;
+    transform: translateY(20px) scale(0.5);
+  }
+  12% {
+    opacity: 1;
+    transform: translateY(0) scale(1.15);
+  }
+  20% {
+    transform: translateY(-10px) scale(1);
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-190px) scale(1);
+  }
+}
+.tv-stage .reactions {
+  z-index: 6;
+  bottom: 16vh;
+  height: auto;
+}
+.tv-stage .reaction {
+  animation-name: float-up-tv;
+}
+.tv-stage .reaction-emoji {
+  font-size: 9vh;
+}
+.tv-stage .reaction-name {
+  max-width: 24vh;
+  padding: 0.4vh 1.6vh;
+  font-size: 2.4vh;
+}
+@keyframes float-up-tv {
+  0% {
+    opacity: 0;
+    transform: translateY(4vh) scale(0.5);
+  }
+  12% {
+    opacity: 1;
+    transform: translateY(0) scale(1.15);
+  }
+  20% {
+    transform: translateY(-3vh) scale(1);
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-58vh) scale(1);
+  }
+}
+/* On a phone they rise over the songs, just above the player. */
+#app > .reactions {
+  position: fixed;
+  z-index: 30;
+  bottom: 190px;
+  height: auto;
+  left: 4%;
+  width: 60%;
+}
+
+.screen-fs.screen-q {
+  right: 58px;
+  width: auto;
+  padding: 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.screen-q span {
+  margin-left: 7px;
+}
+.screen.is-idle .screen-q,
+.screen:fullscreen .screen-q {
+  display: none; /* its menu can't open on top of a fullscreen video */
+}
+@media (pointer: coarse) {
+  .screen-fs.screen-q {
+    width: auto;
+    right: 66px;
+  }
+}
+.choice .ic {
+  margin: 0 4px 0 12px;
+}
+.choice-text {
+  flex: 1;
+  line-height: 1.35;
+}
+.choice-text b {
+  display: block;
+  font-weight: 600;
+}
+.choice-text span {
+  font-size: 13px;
+  color: var(--haze);
 }
